@@ -241,6 +241,7 @@ export default function App() {
   );
 }
 
+
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#0e2a30', paddingHorizontal: 12 },
   fill: { flex: 1 },
