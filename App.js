@@ -4,25 +4,39 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as FS from 'expo-file-system/legacy';
 import * as Clipboard from 'expo-clipboard';
 import * as Speech from 'expo-speech';
-import * as Contacts from 'expo-contacts';
+import * as Contacts from 'expo-contacts/legacy';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import { initLlama } from 'llama.rn';
 
 const URL = 'https://huggingface.co/lmstudio-community/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf';
 const PATH = FS.documentDirectory + 'model.gguf';
-const SYSTEM = "Sen JARVIS'sin. Kısa ve net cevap ver, en fazla 3 cümle. Aksi istenmedikçe Türkçe yaz.";
+const SYSTEM = 'Sen KIHA adlı asistansın. Kısa ve net cevap ver, en fazla 3 cümle. Aksi istenmedikçe Türkçe yaz.';
 const LANGS = { tr: 'tr-TR', ru: 'ru-RU', en: 'en-US' };
-const LANGNAME = { tr: 'Turkish', ru: 'Russian', en: 'English' };
+const NAMES = { tr: 'Turkish', ru: 'Russian', en: 'English' };
 const TASKS = {
-  Etsy: 'You are an Etsy SEO expert. Write in English: 1) Title max 140 characters with main keywords first, 2) Description with benefits and details, 3) Exactly 13 tags, each max 20 characters, 4) Materials list. Do not invent product features. Product: ',
-  eBay: 'You are an eBay SEO expert. Write in English: 1) Title max 80 characters with keywords, 2) Description, 3) Item specifics list, 4) 10 search keywords. Do not invent product features. Product: ',
-  YouTube: 'YouTube paketi hazırla, Türkçe: 1) 5 başlık seçeneği, 2) Senaryo: giriş, 3 bölüm, kapanış, 3) Video açıklaması, 4) 15 etiket, 5) Kapak resmi yazısı, en fazla 4 kelime. Konu: ',
+  Etsy: 'You are an Etsy SEO expert. Write in English: a title (max 140 characters), a description, exactly 13 tags (each max 20 characters) and a materials list. Do not invent features. Product: ',
+  eBay: 'You are an eBay SEO expert. Write in English: a title (max 80 characters), a description, item specifics and 10 keywords. Do not invent features. Product: ',
+  YouTube: 'Türkçe YouTube paketi hazırla: 5 başlık, senaryo (giriş, 3 bölüm, kapanış), açıklama, 15 etiket, en fazla 4 kelimelik kapak yazısı. Konu: ',
+};
+const SEARCH = {
+  aliexpress: 'https://www.aliexpress.com/wholesale?SortType=total_tranpro_desc&SearchText=',
+  alibaba: 'https://www.alibaba.com/trade/search?SearchText=',
+  etsy: 'https://www.etsy.com/search?q=',
+  ebay: 'https://www.ebay.com/sch/i.html?_nkw=',
+  instagram: 'https://www.instagram.com/explore/search/keyword/?q=',
+  facebook: 'https://www.facebook.com/search/people/?q=',
+  youtube: 'https://www.youtube.com/results?search_query=',
+};
+const APPS = {
+  messenger: 'fb-messenger://',
+  instagram: 'https://www.instagram.com',
+  facebook: 'https://www.facebook.com',
+  youtube: 'https://www.youtube.com',
+  whatsapp: 'whatsapp://send',
 };
 
 export default function App() {
   const llama = useRef(null);
-  const modeRef = useRef('tr');
-  const friendRef = useRef(false);
   const [status, setStatus] = useState('');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,6 +45,7 @@ export default function App() {
   const [voice, setVoice] = useState(true);
   const [listening, setListening] = useState(false);
   const [mode, setMode] = useState('tr');
+  const friendRef = useRef(false);
 
   useSpeechRecognitionEvent('result', e => {
     const t = e.results?.[0]?.transcript || '';
@@ -44,21 +59,25 @@ export default function App() {
   });
 
   async function listen(friend) {
-    if (listening) { ExpoSpeechRecognitionModule.stop(); return; }
+    if (listening) {
+      ExpoSpeechRecognitionModule.stop();
+      return;
+    }
     const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-    if (!perm.granted) { setStatus('Mikrofon izni verilmedi'); return; }
-    friendRef.current = !!friend;
+    if (!perm.granted) {
+      setStatus('Mikrofon izni verilmedi');
+      return;
+    }
+    friendRef.current = friend;
     Speech.stop();
     setListening(true);
-    const lang = friend ? LANGS[modeRef.current] : 'tr-TR';
-    setStatus(friend ? 'Arkadaşını dinliyorum…' : 'Dinliyorum… konuş');
-    ExpoSpeechRecognitionModule.start({ lang, interimResults: true, continuous: false });
+    setStatus('Dinliyorum…');
+    ExpoSpeechRecognitionModule.start({ lang: friend ? LANGS[mode] : 'tr-TR', interimResults: true, continuous: false });
   }
 
-  function speakPart(part, lang) {
-    if (!voice) return;
+  function speak(part, lang = 'tr-TR') {
     const clean = part.replace(/[*#`_>]/g, '').trim();
-    if (clean) Speech.speak(clean, { language: lang || 'tr-TR', rate: 1.0, pitch: 0.95 });
+    if (voice && clean) Speech.speak(clean, { language: lang });
   }
 
   async function load() {
@@ -76,102 +95,111 @@ export default function App() {
       llama.current = await initLlama({ model: PATH, n_ctx: 4096 });
       setReady(true);
       setStatus('');
-      if (voice) Speech.speak('Jarvis hazır.', { language: 'tr-TR' });
-    } catch (e) { setStatus(e.message); }
+      speak('Hazırım.');
+    } catch (e) {
+      setStatus(e.message);
+    }
     setBusy(false);
   }
+
   async function findNumber(name) {
     const perm = await Contacts.requestPermissionsAsync();
     if (!perm.granted) return null;
-    const { data } = await Contacts.getContactsAsync({
-      name, fields: [Contacts.Fields.PhoneNumbers],
-    });
-    return data[0]?.phoneNumbers?.[0]?.number?.replace(/[\s()-]/g, '') || null;
+    const { data } = await Contacts.getContactsAsync({ name, fields: [Contacts.Fields.PhoneNumbers] });
+    const person = data.find(c => c.phoneNumbers?.length);
+    return person ? person.phoneNumbers[0].number.replace(/[^\d+]/g, '') : null;
+  }
+
+  async function open(url, message) {
+    try {
+      await Linking.openURL(url);
+      speak(message);
+    } catch {
+      setStatus('Uygulama açılamadı');
+    }
   }
 
   async function command(input) {
     const low = input.toLocaleLowerCase('tr-TR');
-    const q = input.split(/[:：]/).slice(1).join(':').trim();
-    const open = async (url, msg) => {
-      try { await Linking.openURL(url); speakPart(msg); }
-      catch { setStatus('Uygulama açılamadı'); }
-      return true;
-    };
+    const head = input.split(':')[0];
+    const headLow = head.toLocaleLowerCase('tr-TR');
+    const q = input.split(':').slice(1).join(':').trim();
     const now = new Date();
+
     if (low.includes('saat kaç')) {
-      speakPart(`Saat ${now.getHours()} ${now.getMinutes()}`);
+      const time = `Saat ${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`;
+      setStatus(time);
+      speak(time);
       return true;
     }
-    const remind = low.match(/(\d+)\s*dakika sonra hatırlat[: ]*(.*)/);
+    const remind = low.match(/(\d+)\s*dakika sonra hatırlat\S*(.*)/);
     if (remind) {
-      const mins = parseInt(remind[1]);
-      speakPart(`${mins} dakika sonra hatırlatacağım`);
-      setTimeout(() => speakPart('Hatırlatma: ' + (remind[2] || 'zamanı geldi')), mins * 60000);
+      setTimeout(() => speak('Hatırlatma: ' + (remind[2].replace(':', '') || 'zamanı geldi')), Number(remind[1]) * 60000);
+      setStatus(`${remind[1]} dakika sonra hatırlatacağım (uygulama açık kalmalı)`);
       return true;
     }
-    if (low.includes('aliexpress'))
-      return open('https://www.aliexpress.com/wholesale?SearchText=' + encodeURIComponent(q) + '&SortType=total_tranpro_desc', 'AliExpress açılıyor, en çok satılanlar önde');
-    if (low.includes('alibaba'))
-      return open('https://www.alibaba.com/trade/search?SearchText=' + encodeURIComponent(q), 'Alibaba açılıyor');
-    if (low.includes('etsy') && low.includes('ara'))
-      return open('https://www.etsy.com/search?q=' + encodeURIComponent(q), ' Etsy açılıyor');
-    if (low.includes('ebay') && low.includes('ara'))
-      return open('https://www.ebay.com/sch/i.html?_nkw=' + encodeURIComponent(q), ' eBay açılıyor');
-    if (low.includes('etsy') && low.includes('sat')) { send('Etsy', q); return true; }
-    if (low.includes('ebay') && low.includes('sat')) { send('eBay', q); return true; }
-    if (low.includes('messenger') && low.includes('gönder')) {
-      if (q) await Clipboard.setStringAsync(q);
-      return open('fb-messenger://', 'Messenger açılıyor, mesaj kopyalandı, yapıştır');
-    }
-    if (low.includes('messenger') && low.includes('aç'))
-      return open('fb-messenger://', 'Messenger açılıyor');
-    if (low.includes('instagram') && low.includes('ara'))
-      return open('https://www.instagram.com/explore/search/keyword/?q=' + encodeURIComponent(q), 'Instagram açılıyor');
-    if (low.includes('facebook') && low.includes('ara'))
-      return open('https://www.facebook.com/search/people/?q=' + encodeURIComponent(q), 'Facebook açılıyor');
-    if (low.includes('instagram') && low.includes('aç')) {
-      try { await Linking.openURL('instagram://app'); } catch { await Linking.openURL('https://www.instagram.com'); }
-      speakPart('Instagram açılıyor');
+    const site = Object.keys(SEARCH).find(k => headLow.includes(k));
+    if (site && q && /(^|\s)ara(\s|$)/.test(headLow)) {
+      await open(SEARCH[site] + encodeURIComponent(q), 'Arıyorum');
       return true;
     }
-    if (low.includes('facebook') && low.includes('aç')) {
-      try { await Linking.openURL('fb://feed'); } catch { await Linking.openURL('https://www.facebook.com'); }
-      speakPart('Facebook açılıyor');
+    if ((site === 'etsy' || site === 'ebay') && q && headLow.includes('sat')) {
+      await send(site === 'etsy' ? 'Etsy' : 'eBay', q);
       return true;
     }
-    if (low.includes('youtube') && low.includes('aç'))
-      return open('https://www.youtube.com', 'YouTube açılıyor');
-    if (low.includes('whatsapp') && low.includes('aç') && !low.includes('gönder'))
-      return open('whatsapp://', 'WhatsApp açılıyor');
+    const app = Object.keys(APPS).find(k => headLow.includes(k));
+    if (app && /(^|\s)aç(\s|$)/.test(headLow)) {
+      await open(APPS[app], 'Açıyorum');
+      return true;
+    }
+    if (app === 'messenger' && q) {
+      await Clipboard.setStringAsync(q);
+      await open(APPS.messenger, 'Mesaj kopyalandı');
+      return true;
+    }
 
-    const digits = input.replace(/\D/g, '');
-    const nameMatch = input.match(/^(.+?)(?:'i|'ı|'u|'ü|'e|'a)?\s+(?:ara|telefon et|sms|whatsapp)/i);
-    let number = digits.length >= 10 ? digits : null;
-    if (!number && nameMatch) number = await findNumber(nameMatch[1].trim());
+    const match = head.trim().match(/^(.+?)(?:['’](?:y?[iıuüea]))?\s+(ara|telefon et|sms|whatsapp)(?:\s|$)/i);
+    if (!match) return false;
+    const digits = match[1].replace(/[^\d+]/g, '');
+    const number = digits.length >= 10 ? digits : await findNumber(match[1].trim());
+    if (!number) {
+      setStatus('Rehberde bulunamadı: ' + match[1]);
+      return true;
+    }
+    const kind = match[2].toLocaleLowerCase('tr-TR');
+    if (kind === 'sms') await open(`sms:${number}?body=${encodeURIComponent(q)}`, 'SMS hazır');
+    else if (kind === 'whatsapp') await open(`https://wa.me/${number.replace('+', '')}?text=${encodeURIComponent(q)}`, 'WhatsApp açılıyor');
+    else await open('tel:' + number, 'Arama ekranı açılıyor');
+    return true;
+  }
 
-    if (/(^|\s)(ara|telefon et)/.test(low)) {
   async function send(task, override, friend) {
     const input = (override ?? text).trim();
-    if (!input || busy || !ready) return;
+    if (!input || busy) return;
     Speech.stop();
     setText('');
-    const m = modeRef.current;
-    if (!task && m === 'tr' && await command(input)) return;
+    setStatus('');
+    try {
+      if (!task && mode === 'tr' && await command(input)) return;
+    } catch (e) {
+      setStatus(e.message);
+      return;
+    }
     setBusy(true);
     setStatus('Yazıyor…');
-    let system = SYSTEM, userText = task ? TASKS[task] + input : input;
-    let speakLang = 'tr-TR';
-    if (!task && m !== 'tr') {
-      const from = friend ? LANGNAME[m] : 'Turkish';
-      const to = friend ? 'Turkish' : LANGNAME[m];
-      system = `You are a translator. Translate the user text from ${from} to ${to}. Output only the translation, nothing else.`;
-      speakLang = friend ? 'tr-TR' : LANGS[m];
+    let system = SYSTEM;
+    let lang = 'tr-TR';
+    if (!task && mode !== 'tr') {
+      const from = NAMES[friend ? mode : 'tr'];
+      const to = NAMES[friend ? 'tr' : mode];
+      system = `You are a translator. Translate from ${from} to ${to}. Output only the translation.`;
+      lang = LANGS[friend ? 'tr' : mode];
     }
-    const user = { role: 'user', content: userText };
+    const user = { role: 'user', content: task ? TASKS[task] + input : input };
     const shown = { ...user, label: task ? `${task}: ${input}` : input };
-    const history = (task || m !== 'tr') ? [] : chat.slice(-4).map(({ role, content }) => ({ role, content }));
+    const history = task || mode !== 'tr' ? [] : chat.slice(-4).map(({ role, content }) => ({ role, content }));
     let answer = '';
-    const spoken = /[.!?…]+\s/g;
+    let said = 0;
     const show = () => setChat([...chat, shown, { role: 'assistant', content: answer }]);
     show();
     try {
@@ -179,22 +207,27 @@ export default function App() {
         { messages: [{ role: 'system', content: system }, ...history, user], jinja: true,
           enable_thinking: false, n_predict: task ? 700 : 300, temperature: 0.3, penalty_repeat: 1.1 },
         d => {
-          answer += d.token; show();
-          const mm = spoken.exec(answer);
-          if (mm) { speakPart(answer.slice(spoken.lastIndex, mm.index + mm[0].length), speakLang); spoken.lastIndex = mm.index + mm[0].length; }
+          answer += d.token;
+          show();
+          const end = answer.slice(said).search(/[.!?…]\s/);
+          if (end >= 0) {
+            speak(answer.slice(said, said + end + 1), lang);
+            said += end + 2;
+          }
         });
+      speak(answer.slice(said), lang);
       setStatus('');
-      speakPart(answer.slice(spoken.lastIndex), speakLang);
-    } catch (e) { setStatus(e.message); }
+    } catch (e) {
+      setStatus(e.message);
+    }
     setBusy(false);
   }
+
   const button = (title, onPress, off) => (
     <Pressable key={title} onPress={onPress} disabled={off} style={[s.btn, off && s.off]}>
       <Text style={s.btnText}>{title}</Text>
     </Pressable>
   );
-
-  const setLang = m => { modeRef.current = m; setMode(m); };
 
   return (
     <SafeAreaProvider>
@@ -202,15 +235,11 @@ export default function App() {
         <KeyboardAvoidingView style={s.fill} behavior="padding">
           <View style={s.row}>
             <Text style={s.title}>KIHA</Text>
-            {button(voice ? '🔊 Ses: Açık' : '🔇 Ses: Kapalı', () => {
-              if (voice) Speech.stop();
-              setVoice(!voice);
-            })}
+            {button(voice ? '🔊 Ses açık' : '🔇 Ses kapalı', () => { Speech.stop(); setVoice(!voice); })}
           </View>
           <View style={s.row}>
-            {button(mode === 'tr' ? '✅ Türkçe' : 'Türkçe', () => setLang('tr'))}
-            {button(mode === 'ru' ? '✅ Rusça' : 'Rusça', () => setLang('ru'))}
-            {button(mode === 'en' ? '✅ English' : 'English', () => setLang('en'))}
+            {[['tr', 'Türkçe'], ['ru', 'Rusça'], ['en', 'İngilizce']].map(([code, name]) =>
+              button(mode === code ? '✅ ' + name : name, () => setMode(code)))}
           </View>
           {!!status && <Text style={s.status}>{status}</Text>}
           {!ready ? (
@@ -218,7 +247,7 @@ export default function App() {
           ) : (
             <>
               <FlatList style={s.fill} data={chat} keyExtractor={(_, i) => String(i)}
-                ListEmptyComponent={<Text style={s.status}>{mode === 'tr' ? 'Yaz veya 🎤 Ben butonuna basıp konuş. Örnek: Ahmet\'i ara, 【entity-AliExpress¦canonical_name=AliExpress】\'te ara: cüzdan' : '🎤 Ben: sen Türkçe konuş, KIHA çevirsin. 🎤 Arkadaş: arkadaşın konuşsun, KIHA Türkçe söylesin.'}</Text>}
+                ListEmptyComponent={<Text style={s.status}>Örnek: Ahmet'i ara · Ahmet'e sms: merhaba · AliExpress'te ara: lamba</Text>}
                 renderItem={({ item }) => (
                   <Pressable onLongPress={() => Clipboard.setStringAsync(item.content)}
                     style={[s.msg, item.role === 'user' && s.mine]}>
@@ -227,12 +256,12 @@ export default function App() {
                 )} />
               <View style={s.row}>{Object.keys(TASKS).map(t => button(t, () => send(t), busy))}</View>
               <View style={s.row}>
-                <TextInput style={s.input} value={text} onChangeText={setText} multiline
-                  placeholder="Mesaj, ürün veya konu" placeholderTextColor="#7f9a9c" />
-                {button(listening ? '⏹ Dinliyor' : '🎤 Ben', () => listen(false), busy)}
+                {button(listening ? '⏹ Dur' : '🎤 Ben', () => listen(false), busy)}
                 {mode !== 'tr' && button('🎤 Arkadaş', () => listen(true), busy)}
                 {busy ? button('Durdur', () => llama.current.stopCompletion()) : button('Gönder', () => send())}
               </View>
+              <TextInput style={s.input} value={text} onChangeText={setText} multiline
+                placeholder="Mesaj, ürün veya konu" placeholderTextColor="#7f9a9c" />
             </>
           )}
         </KeyboardAvoidingView>
@@ -240,7 +269,6 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
-
 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#0e2a30', paddingHorizontal: 12 },
@@ -254,5 +282,5 @@ const s = StyleSheet.create({
   msg: { backgroundColor: '#173c44', borderRadius: 12, padding: 12, marginVertical: 4 },
   mine: { backgroundColor: '#25606b', marginLeft: 40 },
   msgText: { color: '#eef6f6', fontSize: 16, lineHeight: 23 },
-  input: { flex: 3, maxHeight: 110, color: '#eef6f6', backgroundColor: '#173c44', borderRadius: 10, padding: 12 },
+  input: { maxHeight: 110, color: '#eef6f6', backgroundColor: '#173c44', borderRadius: 10, padding: 12, marginBottom: 6 },
 });
